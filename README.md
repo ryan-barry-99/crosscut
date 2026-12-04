@@ -82,6 +82,12 @@ The extension installs `~/.local/bin/crosscut` when it starts (turn off with `cr
 
 Each window listens on a unix socket under `~/.cache/crosscut/windows/`; `present` picks the window whose workspace contains the current directory, else the one focused last.
 
+### Agent skill
+
+Copy the [Crosscut `present` skill](skills/present/SKILL.md) into your coding agent's skills
+directory. It covers choosing the correct diff, linking findings, and sharing portable
+walkthroughs with teammates.
+
 ## Settings
 
 | Setting | Default | Meaning |

@@ -6,6 +6,8 @@
 
 - Share a pinned comparison with `crosscut link --portable`. Paste the link in the Crosscut view
   to open the full diff or jump to a file and line range in your clone.
+- The repository includes a `present` agent skill for preparing diffs, review links, and
+  portable walkthroughs.
 
 - `crosscut present` works when no window shows the repo: the most recently focused window adds
   it to its Crosscut tree, remembered for that workspace, with **Remove from Crosscut** on its row.
