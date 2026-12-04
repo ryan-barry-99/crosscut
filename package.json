@@ -2,7 +2,7 @@
   "name": "crosscut",
   "displayName": "Crosscut",
   "description": "Diffs across every git worktree, branch and pull request \u2014 with IntelliSense, blame and review comments.",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "publisher": "ryan-barry-99",
   "license": "MIT",
   "engines": {
@@ -37,6 +37,17 @@
       ]
     },
     "commands": [
+      {
+        "command": "crosscut.openWalkthroughLink",
+        "title": "Open Walkthrough Link\u2026",
+        "category": "Crosscut"
+      },
+      {
+        "command": "crosscut.pasteWalkthroughLink",
+        "title": "Paste Walkthrough Link",
+        "category": "Crosscut",
+        "icon": "$(clippy)"
+      },
       {
         "command": "crosscut.refresh",
         "title": "Refresh Expanded Worktree",
@@ -211,6 +222,12 @@
     ],
     "keybindings": [
       {
+        "command": "crosscut.pasteWalkthroughLink",
+        "key": "ctrl+v",
+        "mac": "cmd+v",
+        "when": "focusedView == crosscut && !inputFocus"
+      },
+      {
         "command": "crosscut.goToFileInAll",
         "key": "ctrl+alt+o",
         "mac": "cmd+alt+o",
@@ -219,6 +236,11 @@
     ],
     "menus": {
       "view/title": [
+        {
+          "command": "crosscut.pasteWalkthroughLink",
+          "when": "view == crosscut",
+          "group": "navigation@1"
+        },
         {
           "command": "crosscut.refresh",
           "when": "view == crosscut",

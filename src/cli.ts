@@ -6,6 +6,7 @@ import { createHash } from 'crypto';
 import { promises as fs } from 'fs';
 import { EXTENSION_ID, PresentRequest, PresentSpec, linksDir, send, windowsFor } from './ipc';
 import { shadowRoot, snapshotFolder } from './shadow';
+import { encodeWalkthrough, repositoryIdentity } from './walkthrough';
 
 const USAGE = `usage: crosscut <command> [options]
 
@@ -47,6 +48,11 @@ const USAGE = `usage: crosscut <command> [options]
       but not vscode:// ones (the Claude Code panel): opening the file runs it. Label defaults to
       the file and lines it points at.
       e.g.  crosscut link --pr 381 --open util/gui/api_command_gui.cpp:309 --text "the drain loop"
+
+  link --portable <from>..<to> [--remote <name>] [--open <file>:<lines>]
+      Print a link to paste into Crosscut: Open Walkthrough Link in VS Code. Use .. for a direct
+      comparison, ... for a merge-base, or --commit <rev> for a single commit. The recipient's
+      clone must have a remote for the same repository (default on the author's side: origin).
 
   base [<tip>]
       Print what <tip> (default HEAD) should be diffed against: the branch it is stacked on if
@@ -100,9 +106,11 @@ function spec(root: string, cwd: string, text: string): PresentSpec {
   const file = m ? m[1] : text;
   const lines: [number, number] | undefined = m ? [Number(m[2]), Number(m[3] ?? m[2])] : undefined;
   if (lines && (lines[0] < 1 || lines[1] < lines[0])) fail(`bad line range in ${text}`);
-  const rel = path.relative(root, path.resolve(cwd, file)).split(path.sep).join('/');
-  if (rel.startsWith('..')) fail(`${file} is outside the repository`);
-  return { path: rel || '.', lines };
+  const relative = path.relative(root, path.resolve(cwd, file));
+  if (path.isAbsolute(relative) || relative === '..' || relative.startsWith('..' + path.sep)) {
+    fail(`${file} is outside the repository`);
+  }
+  return { path: relative.split(path.sep).join('/') || '.', lines };
 }
 
 async function toplevel(cwd: string): Promise<string> {
@@ -190,13 +198,28 @@ async function rebasePreview(argv: string[]) {
 
 /** The `present` arguments, resolved into the request the extension acts on. */
 async function presentRequest(argv: string[], extra: string[] = []): Promise<{ req: PresentRequest; flags: Map<string, string | true> }> {
-  const { flags, lists, rest } = parse(argv, ['uncommitted', 'branch', 'chat'], ['only', 'mark']);
+  const { flags, lists, rest } = parse(argv, ['uncommitted', 'branch', 'chat', 'portable'], ['only', 'mark']);
   for (const f of flags.keys()) {
     if (!['vs', 'rebase', 'uncommitted', 'last', 'branch', 'commit', 'title', 'ref', 'pr', 'file', 'open', ...extra].includes(f)) fail(`unknown option --${f}`);
   }
+  const portable = flags.has('portable');
+  if (portable) {
+    const supported = ['portable', 'commit', 'remote', 'open'];
+    if (lists.size || [...flags.keys()].some((flag) => !supported.includes(flag))) {
+      fail('--portable takes a commit or comparison, with optional --open and --remote');
+    }
+    if (!flags.has('commit') && !rest.some((arg) => arg.includes('..'))) {
+      fail('--portable needs a committed comparison or --commit <rev>');
+    }
+  } else if (flags.has('remote')) {
+    fail('--remote requires --portable');
+  }
   const cwd = process.cwd();
   const inRepo = await git(cwd, ['rev-parse', '--show-toplevel']).then((o) => o.trim(), () => undefined);
-  if (!inRepo) return { req: await shadowRequest(cwd, flags, lists, rest), flags };
+  if (!inRepo) {
+    if (portable) fail('--portable needs a Git repository');
+    return { req: await shadowRequest(cwd, flags, lists, rest), flags };
+  }
   const root = await toplevel(cwd);
   const commonDir = await repoCommonDir(cwd);
   if (!commonDir) fail('could not find the repository');
@@ -278,7 +301,16 @@ async function present(argv: string[]) {
  * the link keeps meaning the same thing after the branch moves.
  */
 async function link(argv: string[]) {
-  const { req, flags } = await presentRequest(argv, ['text', 'chat']);
+  const { req, flags } = await presentRequest(argv, ['text', 'chat', 'portable', 'remote']);
+  if (flags.has('portable')) {
+    const remote = String(flags.get('remote') ?? 'origin');
+    const repo = await repositoryIdentity(req.worktree, remote);
+    if (!repo) fail(`remote ${remote} needs an SSH or HTTP(S) repository URL`);
+    const commit = req.commit;
+    if (!commit) fail('--portable needs a committed comparison');
+    process.stdout.write(encodeWalkthrough({ repo, base: commit.base, head: commit.sha, open: req.open }) + '\n');
+    return;
+  }
   if (flags.has('chat')) {
     // A file link, for chat panels that open files but drop vscode:// links. Named by content, so
     // the same request always gets the same file and repeated links don't pile up new ones.
