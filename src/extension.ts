@@ -2,6 +2,7 @@ import { promises as fs } from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { PresentRequest } from './ipc';
+import { decodeWalkthrough, fetchWalkthroughCommits, missingWalkthroughCommits, walkthroughClones, walkthroughRequest } from './walkthrough';
 import { prDetails, prForCommit, prsByBranch, repoUrl, setGhErrorHandler, stagePendingReview, pendingReviewId, pendingReviewComments, deletePendingReview } from './gh';
 import { hasRef, fetchPullRef, listRefs, changedLineRanges, deleteRef, detectBaseBranch, mergeBase, git } from './git';
 import { log, lastGhError, setLog, setLastGhError } from './log';
@@ -96,9 +97,10 @@ export function activate(context: vscode.ExtensionContext) {
    * link to the focused window too), so a repo this window does not show joins its tree. Forwarding
    * to a window that shows the repo opened the diff out of sight, since a window cannot be raised.
    */
-  const followLink = async (parse: () => PresentRequest) => {
+  const followLink = async (resolve: () => PresentRequest | undefined | Promise<PresentRequest | undefined>) => {
     try {
-      const req = parse();
+      const req = await resolve();
+      if (!req) return;
       log.info(`link: present ${req.ref ?? req.worktree}`);
       const t = performance.now();
       const reply = await provider.present(req, view);
@@ -108,6 +110,64 @@ export function activate(context: vscode.ExtensionContext) {
       void vscode.window.showErrorMessage(`Crosscut link: ${e instanceof Error ? e.message : e}`);
     }
   };
+
+  const followWalkthrough = async (read: () => Thenable<string | undefined>) => {
+    await followLink(async () => {
+      const text = await read();
+      if (text === undefined) return;
+      const link = decodeWalkthrough(text);
+      const folders = (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath);
+      const matches = await walkthroughClones([...folders, ...provider.repoPaths()], link.repo);
+      let clone = matches[0];
+      if (matches.length > 1) {
+        const pick = await vscode.window.showQuickPick(
+          matches.map((candidate) => ({ label: candidate.root, clone: candidate })),
+          { title: `Choose a clone of ${link.repo}` },
+        );
+        if (!pick) return;
+        clone = pick.clone;
+      } else if (!clone) {
+        const selected = await vscode.window.showOpenDialog({
+          title: `Locate a clone of ${link.repo}`,
+          openLabel: 'Use this clone',
+          canSelectFiles: false,
+          canSelectFolders: true,
+        });
+        if (!selected?.length) return;
+        [clone] = await walkthroughClones([selected[0].fsPath], link.repo);
+        if (!clone) throw new Error(`The selected folder has no Git remote for ${link.repo}.`);
+      }
+
+      const missing = await missingWalkthroughCommits(clone, link);
+      if (missing.length) {
+        const remote = clone.remotes.includes('origin') ? 'origin' : clone.remotes[0];
+        const short = missing.map((sha) => sha.slice(0, 8)).join(', ');
+        const choice = await vscode.window.showInformationMessage(
+          `Fetch walkthrough commits from ${remote}?`,
+          { modal: true, detail: `${link.repo} · ${short}` },
+          'Fetch Commits',
+        );
+        if (choice !== 'Fetch Commits') return;
+        try {
+          await fetchWalkthroughCommits(clone, remote, missing);
+        } catch {
+          throw new Error(`Could not fetch ${short} from ${remote}. Check repository access and whether those commits are still available.`);
+        }
+        if ((await missingWalkthroughCommits(clone, link)).length) {
+          throw new Error(`The walkthrough commits are unavailable in ${remote}: ${short}.`);
+        }
+      }
+
+      return walkthroughRequest(clone, link);
+    });
+  };
+  const openWalkthroughLink = () => followWalkthrough(() => vscode.window.showInputBox({
+    title: 'Open Crosscut Walkthrough Link',
+    prompt: 'Paste the crosscut:v1: link from the walkthrough',
+    ignoreFocusOut: true,
+  }).then((text) => text?.trim() || undefined));
+
+  const pasteWalkthroughLink = () => followWalkthrough(() => vscode.env.clipboard.readText());
 
   context.subscriptions.push(
     provider,
@@ -181,6 +241,8 @@ export function activate(context: vscode.ExtensionContext) {
     }),
     descChanged,
     vscode.commands.registerCommand('crosscut.showDescription', showDescription),
+    vscode.commands.registerCommand('crosscut.openWalkthroughLink', openWalkthroughLink),
+    vscode.commands.registerCommand('crosscut.pasteWalkthroughLink', pasteWalkthroughLink),
     vscode.commands.registerCommand('crosscut.refresh', async () => {
       await provider.refresh();
       provider.refreshExpanded();

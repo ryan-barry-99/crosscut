@@ -82,6 +82,12 @@ The extension installs `~/.local/bin/crosscut` when it starts (turn off with `cr
 
 Each window listens on a unix socket under `~/.cache/crosscut/windows/`; `present` picks the window whose workspace contains the current directory, else the one focused last.
 
+### Agent skill
+
+Copy the [Crosscut `present` skill](skills/present/SKILL.md) into your coding agent's skills
+directory. It covers choosing the correct diff, linking findings, and sharing portable
+walkthroughs with teammates.
+
 ## Settings
 
 | Setting | Default | Meaning |
@@ -99,6 +105,30 @@ Each window listens on a unix socket under `~/.cache/crosscut/windows/`; `presen
 - git 2.30 or newer
 - VS Code 1.86 or newer
 - The GitHub CLI, only for the pull-request features
+
+## Portable walkthrough links
+
+To share a pushed comparison in an issue or PR, run from the repository root:
+
+```sh
+crosscut link --portable BASE_SHA..HEAD_SHA
+crosscut link --portable BASE_SHA..HEAD_SHA --open src/example.ts:34-48
+```
+
+Use the exact comparison base and pushed head. `...` resolves the merge base before the link is
+made. `--remote <name>` selects the author's repository remote when it is named something other
+than `origin`. Share the resulting `crosscut:v1:` text in a code block so reviewers can copy it.
+Pair it with a GitHub link for reading in the browser.
+
+With Crosscut 0.3.0 or later installed, copy the link, focus the Crosscut view in Source Control,
+and press **Ctrl+V** (**Cmd+V** on macOS). You can also use **Paste Walkthrough Link** in the
+view's toolbar or **Crosscut: Open Walkthrough Link…** in the Command Palette.
+
+Crosscut uses a matching local clone or asks you to select one. If the pinned commits are missing,
+it asks before fetching them from that clone's configured remote. A link can still open after its
+branch is deleted as long as the original commits are available. The diff opens without checking
+out either commit. A stop inside a submodule requires the submodule and the two recorded revisions
+in the reviewer's clone.
 
 ## Building
 
